@@ -291,7 +291,10 @@ export function AdminPanel({ onClose }: { onClose: () => void }) {
                       <Button variant="outline" className="h-auto py-4 flex-col gap-2" onClick={() => setActiveTab('customers')}>
                         <UserPlus className="w-6 h-6 text-blue-600" /><span>View Customers</span>
                       </Button>
-                      <Button variant="outline" className="h-auto py-4 flex-col gap-2" onClick={() => setActiveTab('packages')}>
+                      <Button variant="outline" className="h-auto py-4 flex-col gap-2" onClick={() => {
+                        setActiveTab('packages');
+                        toast({ title: 'Coming Soon', description: 'Package creation form is under development' });
+                      }}>
                         <FileText className="w-6 h-6 text-purple-600" /><span>Add Package</span>
                       </Button>
                       <Button variant="outline" className="h-auto py-4 flex-col gap-2" onClick={() => {
@@ -338,15 +341,26 @@ function BookingsTab() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [selectedBooking, setSelectedBooking] = useState<AdminBooking | null>(null);
   const [showDetailsModal, setShowDetailsModal] = useState(false);
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [editNotes, setEditNotes] = useState('');
+  const [showPaymentForm, setShowPaymentForm] = useState(false);
+  const [paymentAmount, setPaymentAmount] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('bank_transfer');
 
   const fetchBookings = useCallback(async () => {
     if (!user) return;
     setIsLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/admin/bookings?adminId=${user.id}&status=${statusFilter}`);
+      const params = new URLSearchParams({
+        adminId: user.id,
+        status: statusFilter,
+        ...(searchQuery && { search: searchQuery })
+      });
+      const res = await fetch(`/api/admin/bookings?${params}`);
       if (!res.ok) {
         const errorData = await res.json();
         throw new Error(errorData.error || 'Failed to fetch bookings');
@@ -359,30 +373,110 @@ function BookingsTab() {
       toast({ variant: 'destructive', title: 'Error', description: errorMessage });
     }
     setIsLoading(false);
-  }, [user, statusFilter, toast]);
+  }, [user, statusFilter, searchQuery, toast]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchBookings();
   }, [fetchBookings]);
 
+  // Handle Escape key to close modal
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && showDetailsModal) {
+        setShowDetailsModal(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showDetailsModal]);
+
   const updateStatus = async (id: string, status: string) => {
-    if (!user) return;
+    if (!user || isUpdating) return;
+    setIsUpdating(true);
     try {
       const res = await fetch('/api/admin/bookings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ adminId: user.id, bookingId: id, updateData: { status } }),
       });
-      if (!res.ok) throw new Error('Failed to update');
+      if (!res.ok) {
+        const errorData = await res.json();
+        throw new Error(errorData.error || 'Failed to update');
+      }
       toast({ title: 'Updated', description: `Booking ${status.toLowerCase()}` });
       setBookings(bookings.map(b => b.id === id ? { ...b, status } : b));
       if (selectedBooking?.id === id) {
         setSelectedBooking({ ...selectedBooking, status });
       }
-    } catch {
-      toast({ variant: 'destructive', title: 'Error', description: 'Failed to update booking' });
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to update booking';
+      toast({ variant: 'destructive', title: 'Error', description: errorMessage });
     }
+    setIsUpdating(false);
+  };
+
+  const updateNotes = async (id: string, notes: string) => {
+    if (!user || isUpdating) return;
+    setIsUpdating(true);
+    try {
+      const res = await fetch('/api/admin/bookings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminId: user.id, bookingId: id, updateData: { notes } }),
+      });
+      if (!res.ok) {
+        const errorData = await res.json();
+        throw new Error(errorData.error || 'Failed to update notes');
+      }
+      toast({ title: 'Notes Saved', description: 'Admin notes have been updated' });
+      if (selectedBooking?.id === id) {
+        setSelectedBooking({ ...selectedBooking, notes });
+      }
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to save notes';
+      toast({ variant: 'destructive', title: 'Error', description: errorMessage });
+    }
+    setIsUpdating(false);
+  };
+
+  const addPayment = async () => {
+    if (!user || !selectedBooking || isUpdating) return;
+    const amount = parseFloat(paymentAmount);
+    if (isNaN(amount) || amount <= 0) {
+      toast({ variant: 'destructive', title: 'Error', description: 'Please enter a valid payment amount' });
+      return;
+    }
+    setIsUpdating(true);
+    try {
+      const res = await fetch('/api/admin/bookings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          adminId: user.id,
+          bookingId: selectedBooking.id,
+          payment: { amount, method: paymentMethod }
+        }),
+      });
+      if (!res.ok) {
+        const errorData = await res.json();
+        throw new Error(errorData.error || 'Failed to record payment');
+      }
+      const data = await res.json();
+      toast({ title: 'Payment Recorded', description: `${amount.toLocaleString()} MUR has been recorded` });
+      fetchBookings();
+      setSelectedBooking(prev => prev ? {
+        ...prev,
+        paidAmount: data.booking.paidAmount,
+        paymentStatus: data.booking.paymentStatus,
+        payments: [...(prev.payments || []), data.payment]
+      } : null);
+      setShowPaymentForm(false);
+      setPaymentAmount('');
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to record payment';
+      toast({ variant: 'destructive', title: 'Error', description: errorMessage });
+    }
+    setIsUpdating(false);
   };
 
   const getStatusStyle = (s: string) => {
@@ -400,7 +494,10 @@ function BookingsTab() {
 
   const openBookingDetails = (booking: AdminBooking) => {
     setSelectedBooking(booking);
+    setEditNotes(booking.notes || '');
     setShowDetailsModal(true);
+    setShowPaymentForm(false);
+    setPaymentAmount('');
   };
 
   if (isLoading) return <div className="flex justify-center py-12"><div className="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" /></div>;
@@ -434,17 +531,31 @@ function BookingsTab() {
           <Button variant="outline" size="sm" onClick={fetchBookings}>
             <RefreshCw className="w-4 h-4 mr-2" />Refresh
           </Button>
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Status</SelectItem>
-              <SelectItem value="PENDING">Pending</SelectItem>
-              <SelectItem value="CONFIRMED">Confirmed</SelectItem>
-              <SelectItem value="CANCELLED">Cancelled</SelectItem>
-              <SelectItem value="COMPLETED">Completed</SelectItem>
-            </SelectContent>
-          </Select>
         </div>
+      </div>
+      
+      {/* Search and Filter */}
+      <div className="flex gap-3">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <Input
+            placeholder="Search by reference, name, email..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="pl-10"
+            onKeyDown={(e) => e.key === 'Enter' && fetchBookings()}
+          />
+        </div>
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Status</SelectItem>
+            <SelectItem value="PENDING">Pending</SelectItem>
+            <SelectItem value="CONFIRMED">Confirmed</SelectItem>
+            <SelectItem value="CANCELLED">Cancelled</SelectItem>
+            <SelectItem value="COMPLETED">Completed</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
       {bookings.length === 0 ? (
         <Card className="border-gray-200">
@@ -657,36 +768,130 @@ function BookingsTab() {
                 </>
               )}
 
-              {/* Notes */}
-              {selectedBooking.notes && (
+              {/* Notes - Editable */}
+              <Separator />
+              <div>
+                <h4 className="font-semibold mb-2 flex items-center gap-2">
+                  <FileText className="w-4 h-4" /> Admin Notes
+                </h4>
+                <Textarea
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  placeholder="Add notes about this booking..."
+                  rows={3}
+                  className="mb-2"
+                />
+                <Button 
+                  variant="outline" 
+                  size="sm" 
+                  onClick={() => updateNotes(selectedBooking.id, editNotes)}
+                  disabled={isUpdating}
+                >
+                  {isUpdating ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
+                  Save Notes
+                </Button>
+              </div>
+
+              {/* Record Payment */}
+              {selectedBooking.paymentStatus !== 'PAID' && (
                 <>
                   <Separator />
                   <div>
-                    <h4 className="font-semibold mb-2 flex items-center gap-2">
-                      <FileText className="w-4 h-4" /> Admin Notes
+                    <h4 className="font-semibold mb-3 flex items-center gap-2">
+                      <DollarSign className="w-4 h-4" /> Record Payment
                     </h4>
-                    <p className="text-sm text-gray-600 bg-gray-50 p-3 rounded-lg">{selectedBooking.notes}</p>
+                    {showPaymentForm ? (
+                      <div className="space-y-3 p-4 bg-gray-50 rounded-lg">
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <Label className="text-sm text-gray-500">Amount (MUR)</Label>
+                            <Input
+                              type="number"
+                              value={paymentAmount}
+                              onChange={(e) => setPaymentAmount(e.target.value)}
+                              placeholder="Enter amount"
+                            />
+                          </div>
+                          <div>
+                            <Label className="text-sm text-gray-500">Payment Method</Label>
+                            <Select value={paymentMethod} onValueChange={setPaymentMethod}>
+                              <SelectTrigger>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="bank_transfer">Bank Transfer</SelectItem>
+                                <SelectItem value="cash">Cash</SelectItem>
+                                <SelectItem value="credit_card">Credit Card</SelectItem>
+                                <SelectItem value="online">Online Payment</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        </div>
+                        <div className="flex gap-2">
+                          <Button 
+                            className="btn-modern" 
+                            onClick={addPayment}
+                            disabled={isUpdating}
+                          >
+                            {isUpdating ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <CheckCircle className="w-4 h-4 mr-2" />}
+                            Record Payment
+                          </Button>
+                          <Button 
+                            variant="outline" 
+                            onClick={() => {
+                              setShowPaymentForm(false);
+                              setPaymentAmount('');
+                            }}
+                          >
+                            Cancel
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <Button 
+                        variant="outline" 
+                        onClick={() => setShowPaymentForm(true)}
+                        className="w-full"
+                      >
+                        <Plus className="w-4 h-4 mr-2" />
+                        Add Payment
+                      </Button>
+                    )}
                   </div>
                 </>
               )}
 
               {/* Actions */}
-              <div className="flex gap-2 pt-4">
+              <div className="flex flex-wrap gap-2 pt-4">
                 {selectedBooking.status === 'PENDING' && (
-                  <Button className="btn-modern" onClick={() => updateStatus(selectedBooking.id, 'CONFIRMED')}>
+                  <Button 
+                    className="btn-modern" 
+                    onClick={() => updateStatus(selectedBooking.id, 'CONFIRMED')}
+                    disabled={isUpdating}
+                  >
+                    {isUpdating ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
                     Confirm Booking
                   </Button>
                 )}
                 {selectedBooking.status === 'CONFIRMED' && (
-                  <Button className="btn-modern" onClick={() => updateStatus(selectedBooking.id, 'COMPLETED')}>
+                  <Button 
+                    className="btn-modern" 
+                    onClick={() => updateStatus(selectedBooking.id, 'COMPLETED')}
+                    disabled={isUpdating}
+                  >
+                    {isUpdating ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
                     Mark Complete
                   </Button>
                 )}
                 {selectedBooking.status !== 'CANCELLED' && (
-                  <Button variant="destructive" onClick={() => {
-                    updateStatus(selectedBooking.id, 'CANCELLED');
-                    setShowDetailsModal(false);
-                  }}>
+                  <Button 
+                    variant="destructive" 
+                    onClick={() => {
+                      updateStatus(selectedBooking.id, 'CANCELLED');
+                      setShowDetailsModal(false);
+                    }}
+                    disabled={isUpdating}
+                  >
                     Cancel Booking
                   </Button>
                 )}
@@ -727,7 +932,6 @@ function CustomersTab() {
   }, [user, toast]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchCustomers();
   }, [fetchCustomers]);
 
@@ -826,7 +1030,6 @@ function PackagesTab() {
   }, [user, toast]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchPackages();
   }, [fetchPackages]);
 
@@ -877,7 +1080,14 @@ function PackagesTab() {
           <Button variant="outline" size="sm" onClick={fetchPackages}>
             <RefreshCw className="w-4 h-4 mr-2" />Refresh
           </Button>
-          {isAdmin && <Button className="btn-modern"><Plus className="w-4 h-4 mr-2" />Add Package</Button>}
+          {isAdmin && (
+            <Button 
+              className="btn-modern"
+              onClick={() => toast({ title: 'Coming Soon', description: 'Package creation form is under development' })}
+            >
+              <Plus className="w-4 h-4 mr-2" />Add Package
+            </Button>
+          )}
         </div>
       </div>
       {packages.length === 0 ? (

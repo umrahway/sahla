@@ -40,6 +40,41 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const STORAGE_KEY = 'sahlaway_user';
 
+// Safe localStorage helpers for sandboxed environments
+const safeGetItem = (key: string): string | null => {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return localStorage.getItem(key);
+    }
+  } catch {
+    // localStorage not available (sandboxed iframe, private mode, etc.)
+    console.warn('[Auth] localStorage not available');
+  }
+  return null;
+};
+
+const safeSetItem = (key: string, value: string): void => {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      localStorage.setItem(key, value);
+    }
+  } catch {
+    // localStorage not available
+    console.warn('[Auth] localStorage not available for writing');
+  }
+};
+
+const safeRemoveItem = (key: string): void => {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // localStorage not available
+    console.warn('[Auth] localStorage not available for removal');
+  }
+};
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   // Always start with null to avoid hydration mismatch
   const [user, setUser] = useState<User | null>(null);
@@ -50,7 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const loadUser = async () => {
       try {
-        const storedUser = localStorage.getItem(STORAGE_KEY);
+        const storedUser = safeGetItem(STORAGE_KEY);
         if (storedUser) {
           const parsedUser = JSON.parse(storedUser);
           
@@ -67,11 +102,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if (data.valid && data.user) {
               // Update user with latest data from server
               setUser(data.user);
-              localStorage.setItem(STORAGE_KEY, JSON.stringify(data.user));
+              safeSetItem(STORAGE_KEY, JSON.stringify(data.user));
             } else {
               // User no longer valid, clear storage
               console.log('[Auth] Stored user invalid:', data.error);
-              localStorage.removeItem(STORAGE_KEY);
+              safeRemoveItem(STORAGE_KEY);
             }
           } catch (validateError) {
             console.error('[Auth] Validation failed:', validateError);
@@ -92,9 +127,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (isMounted) {
       if (user) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
+        safeSetItem(STORAGE_KEY, JSON.stringify(user));
       } else {
-        localStorage.removeItem(STORAGE_KEY);
+        safeRemoveItem(STORAGE_KEY);
       }
     }
   }, [user, isMounted]);
@@ -143,7 +178,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = () => {
     setUser(null);
-    localStorage.removeItem(STORAGE_KEY);
+    safeRemoveItem(STORAGE_KEY);
   };
 
   const isAdmin = user?.role === 'ADMIN';
