@@ -1,0 +1,207 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// User Roles: ADMIN, MANAGER, STAFF, CUSTOMER, VISA_AGENT, TICKET_AGENT, GROUP_ORGANISER
+enum UserRole {
+  ADMIN
+  MANAGER
+  STAFF
+  CUSTOMER
+  VISA_AGENT
+  TICKET_AGENT
+  GROUP_ORGANISER
+}
+
+model User {
+  id            String     @id @default(cuid())
+  email         String     @unique
+  password      String
+  name          String?
+  phone         String?
+  nationality   String?
+  role          UserRole   @default(CUSTOMER)
+  isActive      Boolean    @default(true)
+  isBanned      Boolean    @default(false)
+  bannedAt      DateTime?
+  banReason     String?
+  lastLogin     DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  bookings      Booking[]
+  reviews       Review[]
+  auditLogs     AuditLog[]
+}
+
+model Hotel {
+  id              String     @id @default(cuid())
+  name            String
+  city            String     // Makkah or Madinah
+  rating          Float      // 1-5 stars
+  distanceToHaram Float?     // Distance in meters
+  amenities       String     // JSON string of amenities
+  description     String?
+  images          String?    // JSON string of image URLs
+  isActive        Boolean    @default(true)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  makkahPackages  Package[]  @relation("MakkahHotel")
+  madinahPackages Package[]  @relation("MadinahHotel")
+}
+
+model Package {
+  id              String     @id @default(cuid())
+  name            String
+  description     String
+  duration        Int        // Duration in days
+  price           Float      // Price per person
+  currency        String     @default("MUR")
+  availableSeats  Int
+  bookedSeats     Int        @default(0)
+  startDate       DateTime
+  endDate         DateTime
+  images          String     // JSON string of image URLs
+  itinerary       String     // JSON string of day-by-day itinerary
+  inclusions      String     // JSON string of included items
+  exclusions      String?    // JSON string of excluded items
+  makkahHotelId   String?
+  madinahHotelId  String?
+  makkahHotel     Hotel?     @relation("MakkahHotel", fields: [makkahHotelId], references: [id])
+  madinahHotel    Hotel?     @relation("MadinahHotel", fields: [madinahHotelId], references: [id])
+  isActive        Boolean    @default(true)
+  featured        Boolean    @default(false)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  bookings        Booking[]
+  reviews         Review[]
+}
+
+// Booking Status: PENDING, CONFIRMED, PAID, CANCELLED, COMPLETED
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  PAID
+  CANCELLED
+  COMPLETED
+}
+
+// Payment Status: UNPAID, PARTIAL, PAID, REFUNDED
+enum PaymentStatus {
+  UNPAID
+  PARTIAL
+  PAID
+  REFUNDED
+}
+
+model Booking {
+  id              String        @id @default(cuid())
+  referenceNumber String        @unique
+  userId          String
+  packageId       String
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  package         Package       @relation(fields: [packageId], references: [id])
+  status          BookingStatus @default(PENDING)
+  paymentStatus   PaymentStatus @default(UNPAID)
+  totalAmount     Float
+  paidAmount      Float         @default(0)
+  travelDate      DateTime
+  returnDate      DateTime
+  roomType        String        @default("double") // single, double, triple, quad
+  roomCount       Int           @default(1)
+  specialRequests String?
+  contactPhone    String
+  contactEmail    String
+  notes           String?       // Admin notes
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  travelers       Traveler[]
+  payments        Payment[]
+}
+
+model Traveler {
+  id             String     @id @default(cuid())
+  bookingId      String
+  booking        Booking    @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  firstName      String
+  lastName       String
+  dateOfBirth    String
+  gender         String     // male, female
+  nationality    String
+  passportNumber String
+  passportExpiry String?
+  relationship   String?    // self, spouse, child, parent, other
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+}
+
+model Payment {
+  id            String      @id @default(cuid())
+  bookingId     String
+  booking       Booking     @relation(fields: [bookingId], references: [id])
+  amount        Float
+  paymentMethod String      // bank_transfer, credit_card, cash, online
+  status        String      @default("pending") // pending, completed, failed, refunded
+  transactionId String?
+  notes         String?
+  processedBy   String?      // User ID who processed the payment
+  processedAt   DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+}
+
+model Review {
+  id          String     @id @default(cuid())
+  userId      String
+  packageId   String
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  package     Package    @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  rating      Int        // 1-5 stars
+  title       String?
+  comment     String
+  isApproved  Boolean    @default(false)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@unique([userId, packageId])
+}
+
+// Audit Log for tracking actions
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  action    String   // CREATE, UPDATE, DELETE, LOGIN, etc.
+  entity    String   // Booking, User, Package, etc.
+  entityId  String?
+  details   String?  // JSON string with additional details
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+}
+
+// Settings for system configuration
+model Setting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Site Content for frontend customization
+model SiteContent {
+  id        String   @id @default(cuid())
+  section   String   @unique // hero, features, testimonials, footer, etc.
+  content   String   // JSON string containing the section content
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
