@@ -1347,6 +1347,7 @@ function PackageCard({ pkg, onBookNow }: { pkg: PackageData; onBookNow: (pkg: Pa
       {/* Package Details Modal */}
       <Dialog open={showDetails} onOpenChange={setShowDetails}>
         <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl border-0 shadow-2xl p-0">
+          <DialogTitle className="sr-only">{pkg.name} - Package Details</DialogTitle>
           <div className="relative">
             <img
               src={pkg.images[0] || '/images/packages/standard-1.jpg'}
