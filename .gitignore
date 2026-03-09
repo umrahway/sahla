@@ -49,3 +49,17 @@ prompt
 server.log
 # Skills directory
 /skills/
+
+# Database files
+*.db
+*.db-journal
+/db/
+prisma/*.db
+prisma/*.db-journal
+
+# Uploads and downloads
+/uploads/
+/download/
+
+# Worklog
+worklog.md
