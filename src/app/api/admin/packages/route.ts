@@ -203,6 +203,69 @@ export async function PUT(request: NextRequest) {
   }
 }
 
+// PATCH /api/admin/packages - Partial update (for toggle active, featured, etc.)
+export async function PATCH(request: NextRequest) {
+  try {
+    const body = await request.json();
+    const { adminId, packageId, packageData } = body;
+
+    // Verify admin access
+    const admin = await db.user.findUnique({
+      where: { id: adminId },
+      select: { role: true },
+    });
+
+    if (!admin || admin.role !== 'ADMIN') {
+      return NextResponse.json({ error: 'Unauthorized - Admin only' }, { status: 403 });
+    }
+
+    // Build update data with only provided fields
+    const updateData: Record<string, unknown> = {};
+    
+    if (packageData.isActive !== undefined) updateData.isActive = packageData.isActive;
+    if (packageData.featured !== undefined) updateData.featured = packageData.featured;
+    if (packageData.name !== undefined) updateData.name = packageData.name;
+    if (packageData.description !== undefined) updateData.description = packageData.description;
+    if (packageData.price !== undefined) updateData.price = packageData.price;
+    if (packageData.availableSeats !== undefined) updateData.availableSeats = packageData.availableSeats;
+
+    const updatedPackage = await db.package.update({
+      where: { id: packageId },
+      data: updateData,
+      include: {
+        makkahHotel: true,
+        madinahHotel: true,
+      },
+    });
+
+    // Create audit log
+    await db.auditLog.create({
+      data: {
+        userId: adminId,
+        action: 'UPDATE',
+        entity: 'Package',
+        entityId: packageId,
+        details: JSON.stringify({ updated: Object.keys(updateData) }),
+      },
+    });
+
+    return NextResponse.json({
+      ...updatedPackage,
+      images: JSON.parse(updatedPackage.images),
+      itinerary: JSON.parse(updatedPackage.itinerary),
+      inclusions: JSON.parse(updatedPackage.inclusions),
+      exclusions: updatedPackage.exclusions ? JSON.parse(updatedPackage.exclusions) : [],
+      bookingCount: 0,
+    });
+  } catch (error) {
+    console.error('Error updating package:', error);
+    return NextResponse.json(
+      { error: 'Failed to update package' },
+      { status: 500 }
+    );
+  }
+}
+
 // DELETE /api/admin/packages - Delete package
 export async function DELETE(request: NextRequest) {
   try {

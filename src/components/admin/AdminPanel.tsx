@@ -1008,6 +1008,31 @@ function PackagesTab() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { toast } = useToast();
+  
+  // Modal states
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [selectedPackage, setSelectedPackage] = useState<AdminPackage | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  
+  // Hotels for dropdown
+  const [hotels, setHotels] = useState<Array<{ id: string; name: string; city: string }>>([]);
+  
+  // Form data
+  const [formData, setFormData] = useState({
+    name: '',
+    description: '',
+    duration: 7,
+    price: 0,
+    availableSeats: 50,
+    startDate: '',
+    endDate: '',
+    makkahHotelId: '',
+    madinahHotelId: '',
+    isActive: true,
+    featured: false,
+  });
 
   const fetchPackages = useCallback(async () => {
     if (!user) return;
@@ -1029,24 +1054,210 @@ function PackagesTab() {
     setIsLoading(false);
   }, [user, toast]);
 
+  const fetchHotels = useCallback(async () => {
+    if (!user) return;
+    try {
+      const res = await fetch(`/api/admin/hotels?adminId=${user.id}`);
+      if (res.ok) {
+        const data = await res.json();
+        setHotels(data);
+      }
+    } catch (err) {
+      console.error('Error fetching hotels:', err);
+    }
+  }, [user]);
+
   useEffect(() => {
     fetchPackages();
-  }, [fetchPackages]);
+    fetchHotels();
+  }, [fetchPackages, fetchHotels]);
 
+  // Toggle active status using PATCH endpoint
   const toggleActive = async (id: string, isActive: boolean) => {
     if (!user || !isAdmin) return;
     try {
       const res = await fetch('/api/admin/packages', {
-        method: 'PUT',
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ adminId: user.id, packageId: id, packageData: { isActive } }),
       });
-      if (!res.ok) throw new Error('Failed to update');
+      if (!res.ok) {
+        const errorData = await res.json();
+        throw new Error(errorData.error || 'Failed to update');
+      }
       toast({ title: 'Updated', description: `Package ${isActive ? 'activated' : 'deactivated'}` });
       setPackages(packages.map(p => p.id === id ? { ...p, isActive } : p));
-    } catch {
-      toast({ variant: 'destructive', title: 'Error', description: 'Failed to update package' });
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to update package';
+      toast({ variant: 'destructive', title: 'Error', description: errorMessage });
     }
+  };
+
+  // Toggle featured status
+  const toggleFeatured = async (id: string, featured: boolean) => {
+    if (!user || !isAdmin) return;
+    try {
+      const res = await fetch('/api/admin/packages', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ adminId: user.id, packageId: id, packageData: { featured } }),
+      });
+      if (!res.ok) {
+        const errorData = await res.json();
+        throw new Error(errorData.error || 'Failed to update');
+      }
+      toast({ title: 'Updated', description: `Package ${featured ? 'featured' : 'unfeatured'}` });
+      setPackages(packages.map(p => p.id === id ? { ...p, featured } : p));
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to update package';
+      toast({ variant: 'destructive', title: 'Error', description: errorMessage });
+    }
+  };
+
+  // Reset form
+  const resetForm = () => {
+    setFormData({
+      name: '',
+      description: '',
+      duration: 7,
+      price: 0,
+      availableSeats: 50,
+      startDate: '',
+      endDate: '',
+      makkahHotelId: '',
+      madinahHotelId: '',
+      isActive: true,
+      featured: false,
+    });
+  };
+
+  // Open add modal
+  const openAddModal = () => {
+    resetForm();
+    setShowAddModal(true);
+  };
+
+  // Open edit modal
+  const openEditModal = (pkg: AdminPackage) => {
+    setSelectedPackage(pkg);
+    // Get full package data from the list
+    const fullPkg = packages.find(p => p.id === pkg.id);
+    setFormData({
+      name: pkg.name,
+      description: '',
+      duration: pkg.duration,
+      price: pkg.price,
+      availableSeats: pkg.availableSeats,
+      startDate: '',
+      endDate: '',
+      makkahHotelId: fullPkg?.makkahHotel?.id || '',
+      madinahHotelId: '',
+      isActive: pkg.isActive,
+      featured: pkg.featured,
+    });
+    setShowEditModal(true);
+  };
+
+  // Open delete confirm
+  const openDeleteConfirm = (pkg: AdminPackage) => {
+    setSelectedPackage(pkg);
+    setShowDeleteConfirm(true);
+  };
+
+  // Handle add package
+  const handleAddPackage = async () => {
+    if (!user) return;
+    if (!formData.name || !formData.price || !formData.startDate || !formData.endDate) {
+      toast({ variant: 'destructive', title: 'Error', description: 'Please fill in all required fields' });
+      return;
+    }
+    setIsSaving(true);
+    try {
+      const res = await fetch('/api/admin/packages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          adminId: user.id,
+          packageData: {
+            ...formData,
+            images: [],
+            itinerary: [],
+            inclusions: [],
+            exclusions: [],
+          },
+        }),
+      });
+      if (!res.ok) {
+        const errorData = await res.json();
+        throw new Error(errorData.error || 'Failed to create package');
+      }
+      toast({ title: 'Success', description: 'Package created successfully' });
+      setShowAddModal(false);
+      resetForm();
+      fetchPackages();
+    } catch (err) {
+      toast({ variant: 'destructive', title: 'Error', description: err instanceof Error ? err.message : 'Failed to create package' });
+    }
+    setIsSaving(false);
+  };
+
+  // Handle edit package
+  const handleEditPackage = async () => {
+    if (!user || !selectedPackage) return;
+    setIsSaving(true);
+    try {
+      const res = await fetch('/api/admin/packages', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          adminId: user.id,
+          packageId: selectedPackage.id,
+          packageData: {
+            ...formData,
+            startDate: formData.startDate || new Date().toISOString(),
+            endDate: formData.endDate || new Date().toISOString(),
+            images: [],
+            itinerary: [],
+            inclusions: [],
+            exclusions: [],
+          },
+        }),
+      });
+      if (!res.ok) {
+        const errorData = await res.json();
+        throw new Error(errorData.error || 'Failed to update package');
+      }
+      toast({ title: 'Success', description: 'Package updated successfully' });
+      setShowEditModal(false);
+      setSelectedPackage(null);
+      resetForm();
+      fetchPackages();
+    } catch (err) {
+      toast({ variant: 'destructive', title: 'Error', description: err instanceof Error ? err.message : 'Failed to update package' });
+    }
+    setIsSaving(false);
+  };
+
+  // Handle delete package
+  const handleDeletePackage = async () => {
+    if (!user || !selectedPackage) return;
+    setIsSaving(true);
+    try {
+      const res = await fetch(`/api/admin/packages?adminId=${user.id}&packageId=${selectedPackage.id}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        const errorData = await res.json();
+        throw new Error(errorData.error || 'Failed to delete package');
+      }
+      toast({ title: 'Success', description: 'Package deleted successfully' });
+      setShowDeleteConfirm(false);
+      setSelectedPackage(null);
+      fetchPackages();
+    } catch (err) {
+      toast({ variant: 'destructive', title: 'Error', description: err instanceof Error ? err.message : 'Failed to delete package' });
+    }
+    setIsSaving(false);
   };
 
   if (isLoading) return <div className="flex justify-center py-12"><div className="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" /></div>;
@@ -1081,21 +1292,24 @@ function PackagesTab() {
             <RefreshCw className="w-4 h-4 mr-2" />Refresh
           </Button>
           {isAdmin && (
-            <Button 
-              className="btn-modern"
-              onClick={() => toast({ title: 'Coming Soon', description: 'Package creation form is under development' })}
-            >
+            <Button className="btn-modern" onClick={openAddModal}>
               <Plus className="w-4 h-4 mr-2" />Add Package
             </Button>
           )}
         </div>
       </div>
+      
       {packages.length === 0 ? (
         <Card className="border-gray-200">
           <CardContent className="p-8 text-center">
             <Package className="w-12 h-12 text-gray-300 mx-auto mb-4" />
             <h3 className="text-lg font-semibold text-gray-700 mb-2">No Packages Found</h3>
-            <p className="text-gray-500">No packages have been created yet.</p>
+            <p className="text-gray-500 mb-4">Get started by creating your first package.</p>
+            {isAdmin && (
+              <Button className="btn-modern" onClick={openAddModal}>
+                <Plus className="w-4 h-4 mr-2" />Add Package
+              </Button>
+            )}
           </CardContent>
         </Card>
       ) : (
@@ -1105,24 +1319,391 @@ function PackagesTab() {
               <CardContent className="p-4">
                 <div className="flex justify-between mb-2">
                   <div>
-                    <h3 className="font-semibold">{p.name}</h3>
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-semibold">{p.name}</h3>
+                      {p.featured && (
+                        <Badge className="bg-amber-100 text-amber-700">
+                          <Star className="w-3 h-3 mr-1" />Featured
+                        </Badge>
+                      )}
+                    </div>
                     <p className="text-sm text-gray-500">{p.duration} Days</p>
                   </div>
-                  <Badge className={p.isActive ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100'}>{p.isActive ? 'Active' : 'Inactive'}</Badge>
+                  <Badge className={p.isActive ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100'}>
+                    {p.isActive ? 'Active' : 'Inactive'}
+                  </Badge>
                 </div>
+                
                 <div className="grid grid-cols-3 gap-2 text-sm mb-3">
                   <div><p className="text-gray-500">Price</p><p className="font-semibold text-emerald-600">{p.price.toLocaleString()} MUR</p></div>
                   <div><p className="text-gray-500">Seats</p><p>{p.availableSeats - p.bookedSeats}/{p.availableSeats}</p></div>
                   <div><p className="text-gray-500">Bookings</p><p>{p.bookingCount}</p></div>
                 </div>
+                
+                {p.makkahHotel && (
+                  <div className="text-xs text-gray-500 mb-3">
+                    <MapPin className="w-3 h-3 inline mr-1" />
+                    Makkah: {p.makkahHotel.name}
+                  </div>
+                )}
+                
                 {isAdmin && (
-                  <Button variant={p.isActive ? 'destructive' : 'default'} size="sm" onClick={() => toggleActive(p.id, !p.isActive)}>
-                    {p.isActive ? 'Deactivate' : 'Activate'}
-                  </Button>
+                  <div className="flex flex-wrap gap-2 pt-2 border-t">
+                    <Button 
+                      variant="outline" 
+                      size="sm" 
+                      onClick={() => openEditModal(p)}
+                    >
+                      <Edit className="w-3 h-3 mr-1" />Edit
+                    </Button>
+                    <Button 
+                      variant={p.isActive ? 'destructive' : 'default'} 
+                      size="sm" 
+                      onClick={() => toggleActive(p.id, !p.isActive)}
+                    >
+                      {p.isActive ? 'Deactivate' : 'Activate'}
+                    </Button>
+                    <Button 
+                      variant={p.featured ? 'outline' : 'outline'} 
+                      size="sm" 
+                      onClick={() => toggleFeatured(p.id, !p.featured)}
+                      className={p.featured ? 'text-amber-600 border-amber-300' : ''}
+                    >
+                      <Star className={`w-3 h-3 mr-1 ${p.featured ? 'fill-amber-500' : ''}`} />
+                      {p.featured ? 'Unfeature' : 'Feature'}
+                    </Button>
+                    <Button 
+                      variant="ghost" 
+                      size="sm" 
+                      onClick={() => openDeleteConfirm(p)}
+                      className="text-red-600 hover:text-red-700"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </Button>
+                  </div>
                 )}
               </CardContent>
             </Card>
           ))}
+        </div>
+      )}
+
+      {/* Add Package Modal */}
+      {showAddModal && (
+        <div className="fixed inset-0 z-[200] bg-black/50 flex items-center justify-center p-4">
+          <Card className="max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+            <CardHeader className="sticky top-0 bg-white border-b">
+              <div className="flex items-center justify-between">
+                <CardTitle className="flex items-center gap-2">
+                  <Plus className="w-5 h-5" />Add New Package
+                </CardTitle>
+                <Button variant="ghost" size="sm" onClick={() => setShowAddModal(false)}>
+                  <X className="w-4 h-4" />
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="p-6 space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="col-span-2">
+                  <Label>Package Name *</Label>
+                  <Input
+                    value={formData.name}
+                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                    placeholder="e.g., Premium Umrah Package"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <Label>Description</Label>
+                  <Textarea
+                    value={formData.description}
+                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                    placeholder="Package description..."
+                    rows={3}
+                  />
+                </div>
+                <div>
+                  <Label>Duration (Days) *</Label>
+                  <Input
+                    type="number"
+                    value={formData.duration}
+                    onChange={(e) => setFormData({ ...formData, duration: parseInt(e.target.value) || 7 })}
+                    min={1}
+                  />
+                </div>
+                <div>
+                  <Label>Price (MUR) *</Label>
+                  <Input
+                    type="number"
+                    value={formData.price}
+                    onChange={(e) => setFormData({ ...formData, price: parseFloat(e.target.value) || 0 })}
+                    min={0}
+                  />
+                </div>
+                <div>
+                  <Label>Available Seats *</Label>
+                  <Input
+                    type="number"
+                    value={formData.availableSeats}
+                    onChange={(e) => setFormData({ ...formData, availableSeats: parseInt(e.target.value) || 50 })}
+                    min={1}
+                  />
+                </div>
+                <div>
+                  <Label>Start Date *</Label>
+                  <Input
+                    type="date"
+                    value={formData.startDate}
+                    onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label>End Date *</Label>
+                  <Input
+                    type="date"
+                    value={formData.endDate}
+                    onChange={(e) => setFormData({ ...formData, endDate: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label>Makkah Hotel</Label>
+                  <Select value={formData.makkahHotelId} onValueChange={(v) => setFormData({ ...formData, makkahHotelId: v })}>
+                    <SelectTrigger><SelectValue placeholder="Select hotel" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="">None</SelectItem>
+                      {hotels.filter(h => h.city === 'MAKKAH').map(h => (
+                        <SelectItem key={h.id} value={h.id}>{h.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label>Madinah Hotel</Label>
+                  <Select value={formData.madinahHotelId} onValueChange={(v) => setFormData({ ...formData, madinahHotelId: v })}>
+                    <SelectTrigger><SelectValue placeholder="Select hotel" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="">None</SelectItem>
+                      {hotels.filter(h => h.city === 'MADINAH').map(h => (
+                        <SelectItem key={h.id} value={h.id}>{h.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              
+              <div className="flex items-center gap-6">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="addIsActive"
+                    checked={formData.isActive}
+                    onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
+                    className="rounded"
+                  />
+                  <Label htmlFor="addIsActive">Active</Label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="addFeatured"
+                    checked={formData.featured}
+                    onChange={(e) => setFormData({ ...formData, featured: e.target.checked })}
+                    className="rounded"
+                  />
+                  <Label htmlFor="addFeatured">Featured</Label>
+                </div>
+              </div>
+              
+              <div className="flex gap-2 pt-4 border-t">
+                <Button variant="outline" className="flex-1" onClick={() => setShowAddModal(false)}>Cancel</Button>
+                <Button className="flex-1 btn-modern" onClick={handleAddPackage} disabled={isSaving}>
+                  {isSaving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Plus className="w-4 h-4 mr-2" />}
+                  Create Package
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Edit Package Modal */}
+      {showEditModal && selectedPackage && (
+        <div className="fixed inset-0 z-[200] bg-black/50 flex items-center justify-center p-4">
+          <Card className="max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+            <CardHeader className="sticky top-0 bg-white border-b">
+              <div className="flex items-center justify-between">
+                <CardTitle className="flex items-center gap-2">
+                  <Edit className="w-5 h-5" />Edit Package
+                </CardTitle>
+                <Button variant="ghost" size="sm" onClick={() => { setShowEditModal(false); setSelectedPackage(null); }}>
+                  <X className="w-4 h-4" />
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="p-6 space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="col-span-2">
+                  <Label>Package Name *</Label>
+                  <Input
+                    value={formData.name}
+                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                    placeholder="e.g., Premium Umrah Package"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <Label>Description</Label>
+                  <Textarea
+                    value={formData.description}
+                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                    placeholder="Package description..."
+                    rows={3}
+                  />
+                </div>
+                <div>
+                  <Label>Duration (Days) *</Label>
+                  <Input
+                    type="number"
+                    value={formData.duration}
+                    onChange={(e) => setFormData({ ...formData, duration: parseInt(e.target.value) || 7 })}
+                    min={1}
+                  />
+                </div>
+                <div>
+                  <Label>Price (MUR) *</Label>
+                  <Input
+                    type="number"
+                    value={formData.price}
+                    onChange={(e) => setFormData({ ...formData, price: parseFloat(e.target.value) || 0 })}
+                    min={0}
+                  />
+                </div>
+                <div>
+                  <Label>Available Seats *</Label>
+                  <Input
+                    type="number"
+                    value={formData.availableSeats}
+                    onChange={(e) => setFormData({ ...formData, availableSeats: parseInt(e.target.value) || 50 })}
+                    min={1}
+                  />
+                </div>
+                <div>
+                  <Label>Start Date</Label>
+                  <Input
+                    type="date"
+                    value={formData.startDate}
+                    onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label>End Date</Label>
+                  <Input
+                    type="date"
+                    value={formData.endDate}
+                    onChange={(e) => setFormData({ ...formData, endDate: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <Label>Makkah Hotel</Label>
+                  <Select value={formData.makkahHotelId} onValueChange={(v) => setFormData({ ...formData, makkahHotelId: v })}>
+                    <SelectTrigger><SelectValue placeholder="Select hotel" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="">None</SelectItem>
+                      {hotels.filter(h => h.city === 'MAKKAH').map(h => (
+                        <SelectItem key={h.id} value={h.id}>{h.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label>Madinah Hotel</Label>
+                  <Select value={formData.madinahHotelId} onValueChange={(v) => setFormData({ ...formData, madinahHotelId: v })}>
+                    <SelectTrigger><SelectValue placeholder="Select hotel" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="">None</SelectItem>
+                      {hotels.filter(h => h.city === 'MADINAH').map(h => (
+                        <SelectItem key={h.id} value={h.id}>{h.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              
+              <div className="flex items-center gap-6">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="editIsActive"
+                    checked={formData.isActive}
+                    onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
+                    className="rounded"
+                  />
+                  <Label htmlFor="editIsActive">Active</Label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="editFeatured"
+                    checked={formData.featured}
+                    onChange={(e) => setFormData({ ...formData, featured: e.target.checked })}
+                    className="rounded"
+                  />
+                  <Label htmlFor="editFeatured">Featured</Label>
+                </div>
+              </div>
+              
+              <div className="flex gap-2 pt-4 border-t">
+                <Button variant="outline" className="flex-1" onClick={() => { setShowEditModal(false); setSelectedPackage(null); }}>Cancel</Button>
+                <Button className="flex-1 btn-modern" onClick={handleEditPackage} disabled={isSaving}>
+                  {isSaving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
+                  Save Changes
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {showDeleteConfirm && selectedPackage && (
+        <div className="fixed inset-0 z-[200] bg-black/50 flex items-center justify-center p-4">
+          <Card className="max-w-md w-full">
+            <CardHeader>
+              <div className="flex items-center justify-between">
+                <CardTitle className="flex items-center gap-2 text-red-600">
+                  <Trash2 className="w-5 h-5" />Delete Package
+                </CardTitle>
+                <Button variant="ghost" size="sm" onClick={() => { setShowDeleteConfirm(false); setSelectedPackage(null); }}>
+                  <X className="w-4 h-4" />
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="p-6 space-y-4">
+              <p className="text-gray-600">
+                Are you sure you want to delete <strong>{selectedPackage.name}</strong>?
+              </p>
+              {selectedPackage.bookingCount > 0 ? (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg">
+                  <p className="text-sm text-amber-700">
+                    <AlertCircle className="w-4 h-4 inline mr-1" />
+                    This package has {selectedPackage.bookingCount} booking(s). It will be deactivated instead of deleted.
+                  </p>
+                </div>
+              ) : (
+                <p className="text-sm text-gray-500">This action cannot be undone.</p>
+              )}
+              <div className="flex gap-2 pt-4">
+                <Button variant="outline" className="flex-1" onClick={() => { setShowDeleteConfirm(false); setSelectedPackage(null); }}>Cancel</Button>
+                <Button 
+                  variant="destructive" 
+                  className="flex-1" 
+                  onClick={handleDeletePackage} 
+                  disabled={isSaving}
+                >
+                  {isSaving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Trash2 className="w-4 h-4 mr-2" />}
+                  {selectedPackage.bookingCount > 0 ? 'Deactivate' : 'Delete'}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
         </div>
       )}
     </div>
